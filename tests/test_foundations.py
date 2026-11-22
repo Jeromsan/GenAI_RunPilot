@@ -3,6 +3,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import httpx
+from openai import APIError
 
 from runpilot.config import ConfigurationError, Settings, load_settings
 from runpilot.journal import JsonlJournal
@@ -93,3 +95,36 @@ def test_journal_rejects_invalid_level(tmp_path: Path):
             output_tokens=None,
             latency_ms=None,
         )
+
+
+def test_api_failure_is_journaled_and_reraised(tmp_path: Path):
+    class FailingCompletions:
+        def create(self, **kwargs):
+            raise APIError(
+                "provider unavailable",
+                request=httpx.Request("POST", "https://example.test"),
+                body=None,
+            )
+
+    settings = Settings(
+        api_key="test-key",
+        model="test-model",
+        base_url=None,
+        timeout_seconds=5,
+        journal_path=tmp_path / "unused.jsonl",
+    )
+    journal_path = tmp_path / "runs.jsonl"
+
+    with pytest.raises(APIError, match="provider unavailable"):
+        generate_response(
+            "Question",
+            settings=settings,
+            client=SimpleNamespace(
+                chat=SimpleNamespace(completions=FailingCompletions())
+            ),
+            journal=JsonlJournal(journal_path),
+        )
+
+    entry = json.loads(journal_path.read_text(encoding="utf-8"))
+    assert entry["status"] == "failed"
+    assert entry["steps"][0]["status"] == "failed"

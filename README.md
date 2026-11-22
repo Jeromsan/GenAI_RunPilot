@@ -9,7 +9,7 @@ Cette premiere etape fournit :
 - N0, un coach sans documents ni outils, via une API compatible OpenAI.
 - Une configuration par variables d'environnement et un exemple de fichier `.env`.
 - Un journal JSONL commun contenant les metadonnees d'execution, sans enregistrer le texte des conversations.
-- Un corpus de neuf syntheses originales avec leurs sources et conditions de reutilisation.
+- Un corpus de dix syntheses originales avec leurs sources et conditions de reutilisation.
 - Le jeu de protocole de 40 cas : 20 questions documentees, 5 absences, 10 taches multi-etapes et 5 cas ambigus ou hors sujet.
 - Le contrat de preparation du pipeline RAG.
 
