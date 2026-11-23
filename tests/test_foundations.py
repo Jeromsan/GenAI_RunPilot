@@ -34,6 +34,16 @@ def test_load_settings_requires_an_api_key():
         load_settings({})
 
 
+def test_empty_base_url_uses_the_official_endpoint():
+    settings = load_settings({"OPENAI_API_KEY": "test-key", "OPENAI_BASE_URL": ""})
+    assert settings.base_url == "https://api.openai.com/v1"
+
+
+def test_invalid_base_url_is_rejected_before_an_api_call():
+    with pytest.raises(ConfigurationError, match="OPENAI_BASE_URL"):
+        load_settings({"OPENAI_API_KEY": "test-key", "OPENAI_BASE_URL": "not-a-url"})
+
+
 def test_load_settings_rejects_non_positive_timeout():
     with pytest.raises(ConfigurationError, match="greater than zero"):
         load_settings({"OPENAI_API_KEY": "test-key", "OPENAI_TIMEOUT_SECONDS": "0"})

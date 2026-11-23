@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping
+from urllib.parse import urlparse
 
 from dotenv import load_dotenv
 
@@ -41,11 +42,14 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
     if timeout_seconds <= 0:
         raise ConfigurationError("OPENAI_TIMEOUT_SECONDS must be greater than zero.")
 
-    model = environ.get("OPENAI_MODEL", "gpt-4o-mini").strip()
+    model = environ.get("OPENAI_MODEL", "gpt-6-luna").strip()
     if not model:
         raise ConfigurationError("OPENAI_MODEL must not be empty.")
 
-    base_url = environ.get("OPENAI_BASE_URL", "").strip() or None
+    base_url = environ.get("OPENAI_BASE_URL", "").strip() or "https://api.openai.com/v1"
+    parsed_url = urlparse(base_url)
+    if parsed_url.scheme not in ("http", "https") or not parsed_url.netloc:
+        raise ConfigurationError("OPENAI_BASE_URL must be an http:// or https:// URL.")
     journal_path = Path(
         environ.get("RUNPILOT_JOURNAL_PATH", "results/runs.jsonl").strip()
     )

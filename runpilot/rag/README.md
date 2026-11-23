@@ -1,20 +1,17 @@
-# Contrat de preparation du pipeline RAG
+# Pipeline RAG (niveau 1)
 
-Ce document prepare le niveau 1 ; il ne charge pas encore d'index ni de modele d'embeddings. Le niveau 0 reste totalement independant de ce pipeline.
+`python -m runpilot.rag.build` lit uniquement les dix synthèses Markdown de
+`data/corpus/`, les découpe en extraits avec provenance, produit des embeddings
+via `RUNPILOT_EMBEDDING_MODEL` et crée un index Chroma persistant dans
+`data/index/`. L'index est reconstruit si le corpus ou le modèle change.
 
-## Entree et provenance
+`runpilot.rag.index.search` effectue une recherche dense top‑5 en similarité
+cosinus. `runpilot.level1.answer` applique un seuil configurable
+(`RUNPILOT_RAG_MIN_SIMILARITY`, 0,40 par défaut), transmet les extraits au LLM,
+vérifie les marqueurs de citation et s'abstient en l'absence de source exploitable.
+Le seuil est provisoire : il doit être calibré sur des questions indépendantes
+avant de conclure sur la qualité de l'abstention.
 
-- Lire uniquement les syntheses Markdown de `data/corpus/`.
-- Chaque document porte un identifiant stable, un titre, un editeur, une URL source, les informations de licence et sa date de consultation. Ne pas indexer les PDF de consignes comme documents de course.
-- Conserver ces metadonnees avec chaque chunk pour produire des citations (titre, editeur, URL).
-
-## Traitement envisage
-
-1. Normaliser les fins de ligne et espaces sans supprimer les titres ni les paragraphes.
-2. Decouper sur les paragraphes, en regroupant les courts paragraphes jusqu'a environ 500 caracteres et en gardant un chevauchement d'environ 80 caracteres lorsque le decoupage traverse un sujet.
-3. Calculer des embeddings multilingues et effectuer une recherche dense avec `top_k=5`. Garder les identifiants de documents et les positions des chunks dans l'index.
-4. Transmettre au modele les extraits retrouves et leurs identifiants, pas des connaissances non sourcees presentees comme provenant du corpus.
-5. Si aucun extrait pertinent ne franchit un seuil a calibrer, s'abstenir et demander une source ou une precision. Ne pas fixer le seuil sans mesurer les cinq cas absents.
-6. Calculer Recall@5 et MRR sur les questions documentees; conserver les resultats et traces par niveau.
-
-Le choix concret du modele d'embeddings et de l'index (FAISS ou Chroma) reste a valider au demarrage de l'etape RAG, sur l'installation disponible. Les cas de test de `evaluation/tests.jsonl` fournissent les questions, sources attendues et cas d'abstention.
+`python eval.py --retrieval-only` calcule Recall@5 et MRR sur les 20 questions
+documentées. `python eval.py` ajoute les réponses N0/N1, les traces et les
+mesures de tokens/latence. La fidélité des réponses requiert une revue humaine.

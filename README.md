@@ -4,16 +4,18 @@ RunPilot AI est un coach de course a pied pedagogique pour coureurs debutants et
 
 ## Socle disponible
 
-Cette premiere etape fournit :
+Le socle de la première semaine fournit :
 
 - N0, un coach sans documents ni outils, via une API compatible OpenAI.
 - Une configuration par variables d'environnement et un exemple de fichier `.env`.
 - Un journal JSONL commun contenant les metadonnees d'execution, sans enregistrer le texte des conversations.
 - Un corpus de dix syntheses originales avec leurs sources et conditions de reutilisation.
 - Le jeu de protocole de 40 cas : 20 questions documentees, 5 absences, 10 taches multi-etapes et 5 cas ambigus ou hors sujet.
-- Le contrat de preparation du pipeline RAG.
+- Le corpus et le contrat initial du pipeline RAG.
 
-Les niveaux N1 a N3, l'interface et les outils seront ajoutes dans les etapes suivantes du plan. N0 ne consulte ni le corpus ni des services externes.
+La semaine 2 ajoute le RAG N1, les trois outils déterministes, une interface simple et
+une première évaluation N0/N1. La boucle agentique N2 et l'extension N3 restent à venir.
+N0 ne consulte ni le corpus ni des services externes.
 
 ## Installation
 
@@ -55,3 +57,32 @@ Les textes du corpus sont des syntheses redigees pour ce projet, pas des copies 
 python -m pip install -r requirements-dev.txt
 python -m pytest
 ```
+
+## Semaine 2 : RAG, interface et mesures
+
+Après installation et configuration de la clé API :
+
+```powershell
+python -m runpilot.rag.build
+streamlit run app.py
+python eval.py --retrieval-only
+python eval.py
+```
+
+L'index Chroma est conservé dans `data/index/` et les résultats bruts JSONL
+et résumés JSON dans `results/` (ignorés par Git). `python eval.py` exécute les
+40 cas sur N0 et N1 ; cela consomme des appels API. Les scores Recall@5 et MRR
+portent sur les 20 questions documentées. L'exactitude et la fidélité des
+réponses nécessitent encore une annotation humaine. Le seuil d'abstention RAG
+est provisoire et configurable dans `.env`.
+
+Le tarif du fournisseur peut être indiqué via `RUNPILOT_INPUT_USD_PER_1M` et
+`RUNPILOT_OUTPUT_USD_PER_1M`. L'interface affiche alors une estimation du
+coût des réponses LLM ; les embeddings sont hors de cette estimation.
+
+Les outils Python sont importables depuis `runpilot.tools` :
+`calculate_pace(distance_km, duration_seconds)`,
+`get_weather(latitude, longitude, date)` et
+`create_calendar_ics(sessions, confirmed=True)`. Ce dernier renvoie le contenu
+ICS après une confirmation explicite ; il n'écrit pas de fichier de lui-même.
+Le branchement de ces outils à un agent fait partie de la semaine 3.
