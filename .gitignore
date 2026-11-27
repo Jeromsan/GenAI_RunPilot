@@ -3,7 +3,7 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
-results/
+/results/
 data/index/
 *.ics
 GenAI_projet.pdf

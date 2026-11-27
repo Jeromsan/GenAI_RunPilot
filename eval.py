@@ -1,4 +1,4 @@
-"""Run week-2 retrieval and N0/N1 evaluation: python eval.py."""
+"""Run retrieval and N0/N1/N2 evaluation: python eval.py."""
 
 import argparse
 import json
@@ -8,6 +8,7 @@ from time import perf_counter
 
 from openai import OpenAI
 
+from runpilot.agent import run_agent
 from runpilot.config import load_settings
 from runpilot.costs import estimate_usd
 from runpilot.level0 import generate_response
@@ -38,6 +39,31 @@ def metrics(rows: list[dict]) -> dict[str, float | int]:
     }
 
 
+def task_success(case: dict, result: dict) -> bool:
+    """Check tool actions and final state without grading answer prose."""
+    if ("error" in result or result.get("state") != case.get("expected_final_state")
+            or result.get("ics_created", False)):
+        return False
+    actual = result.get("tools", [])
+    for expected in case.get("expected_actions", []):
+        matches = [item for item in actual if item["name"] == expected["tool"]
+                   and item["status"] == expected.get("state", "succeeded")]
+        if not matches:
+            return False
+        for key, value in expected.get("args", {}).items():
+            if not any(item["arguments"].get(key) == value for item in matches):
+                return False
+    return True
+
+
+def agent_row(result) -> dict:
+    return {"text": result.text, "state": result.state, "latency_ms": result.latency_ms,
+            "input_tokens": result.input_tokens, "output_tokens": result.output_tokens,
+            "estimated_usd": estimate_usd(result.input_tokens, result.output_tokens),
+            "tools": result.tools, "steps": result.steps,
+            "session_count": len(result.sessions), "ics_created": result.ics is not None}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--retrieval-only", action="store_true", help="Skip chat completions")
@@ -49,7 +75,7 @@ def main() -> None:
     output = ROOT / "results"
     output.mkdir(exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    path = output / f"week2-{stamp}.jsonl"
+    path = output / f"week3-{stamp}.jsonl"
     rows = []
     with path.open("w", encoding="utf-8") as file:
         for case in cases:
@@ -58,14 +84,16 @@ def main() -> None:
             row = {"id": case["id"], "category": case["category"],
                    "query": case["query"], "expected_answer": case["expected_answer"],
                    "expected_sources": case["expected_sources"],
+                   "expected_actions": case.get("expected_actions", []),
+                   "expected_final_state": case.get("expected_final_state"),
                    "retrieval_latency_ms": (perf_counter() - started) * 1000,
                    "retrieved_sources": list(dict.fromkeys(hit.chunk.document_id for hit in hits)),
                    "retrieval_hits": [{"id": hit.chunk.id, "similarity": hit.similarity} for hit in hits]}
             if not args.retrieval_only:
-                for level, run in ((0, generate_response), (1, answer)):
+                for level, run in ((0, generate_response), (1, answer), (2, run_agent)):
                     try:
                         result = run(case["query"], settings=settings, client=client)
-                        row[f"level_{level}"] = {
+                        row[f"level_{level}"] = agent_row(result) if level == 2 else {
                             "text": result.text, "latency_ms": result.latency_ms,
                             "input_tokens": result.input_tokens,
                             "output_tokens": result.output_tokens,
@@ -75,12 +103,21 @@ def main() -> None:
                         }
                     except Exception as exc:
                         row[f"level_{level}"] = {"error": str(exc)}
+                if case["category"] == "multi_step":
+                    attempts = [row["level_2"]]
+                    for _ in range(2):
+                        try:
+                            attempts.append(agent_row(run_agent(case["query"], settings=settings, client=client)))
+                        except Exception as exc:
+                            attempts.append({"error": str(exc)})
+                    row["level_2_repeats"] = attempts[1:]
+                    row["level_2_pass3"] = all(task_success(case, attempt) for attempt in attempts)
             file.write(json.dumps(row, ensure_ascii=False) + "\n")
             rows.append(row)
             print(f"{case['id']} terminé")
     summary = metrics(rows)
     if not args.retrieval_only:
-        for level in (0, 1):
+        for level in (0, 1, 2):
             completed = [r[f"level_{level}"] for r in rows if "error" not in r[f"level_{level}"]]
             summary[f"level_{level}"] = {
                 "completed": len(completed), "errors": len(rows) - len(completed),
@@ -88,9 +125,14 @@ def main() -> None:
                 "mean_input_tokens": sum(r["input_tokens"] or 0 for r in completed) / len(completed) if completed else None,
                 "mean_output_tokens": sum(r["output_tokens"] or 0 for r in completed) / len(completed) if completed else None,
             }
+        multi = [r for r in rows if r["category"] == "multi_step"]
+        summary["level_2"]["task_success_rate"] = (sum(task_success(r, r["level_2"]) for r in multi) / len(multi)
+                                                       if multi else None)
+        summary["level_2"]["pass3_rate"] = (sum(r["level_2_pass3"] for r in multi) / len(multi)
+                                              if multi else None)
     summary["raw_results"] = str(path)
     summary["answer_quality"] = "manual_review_required"
-    summary_path = output / f"week2-{stamp}-summary.json"
+    summary_path = output / f"week3-{stamp}-summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
     print(json.dumps(summary, indent=2, ensure_ascii=False))
 

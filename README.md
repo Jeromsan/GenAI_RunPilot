@@ -14,7 +14,8 @@ Le socle de la première semaine fournit :
 - Le corpus et le contrat initial du pipeline RAG.
 
 La semaine 2 ajoute le RAG N1, les trois outils déterministes, une interface simple et
-une première évaluation N0/N1. La boucle agentique N2 et l'extension N3 restent à venir.
+une première évaluation N0/N1. La semaine 3 ajoute la boucle agentique N2 et la confirmation
+du calendrier. L'extension N3 reste à venir.
 N0 ne consulte ni le corpus ni des services externes.
 
 ## Installation
@@ -71,7 +72,8 @@ python eval.py
 
 L'index Chroma est conservé dans `data/index/` et les résultats bruts JSONL
 et résumés JSON dans `results/` (ignorés par Git). `python eval.py` exécute les
-40 cas sur N0 et N1 ; cela consomme des appels API. Les scores Recall@5 et MRR
+40 cas sur N0, N1 et N2, puis deux répétitions N2 des 10 cas multi-étapes pour pass³ ;
+cela consomme des appels API. Les scores Recall@5 et MRR
 portent sur les 20 questions documentées. L'exactitude et la fidélité des
 réponses nécessitent encore une annotation humaine. Le seuil d'abstention RAG
 est provisoire et configurable dans `.env`.
@@ -85,4 +87,38 @@ Les outils Python sont importables depuis `runpilot.tools` :
 `get_weather(latitude, longitude, date)` et
 `create_calendar_ics(sessions, confirmed=True)`. Ce dernier renvoie le contenu
 ICS après une confirmation explicite ; il n'écrit pas de fichier de lui-même.
-Le branchement de ces outils à un agent fait partie de la semaine 3.
+
+## Semaine 3 : agent et confirmation
+
+Le niveau 2 appelle les outils via des schémas JSON. La boucle est limitée à 6 tours
+LLM et 8 appels d'outils. Python valide les paramètres ; les erreurs d'outils sont
+renvoyées au modèle pour correction. `create_calendar_ics` prépare un aperçu dans
+l'état `pending_confirmation`. Le bouton de l'interface confirme ensuite l'export ;
+le fichier est proposé au téléchargement. Aucun ICS n'est créé pendant l'aperçu.
+Si le modèle omet le fuseau horaire, l'aperçu indique que l'heure UTC est supposée ;
+l'utilisateur doit vérifier cette hypothèse avant confirmation.
+
+```python
+from runpilot.agent import run_agent, confirm_calendar
+
+result = run_agent("Je cours 5 km en 30 minutes. Prépare une séance au calendrier.")
+if result.state == "pending_confirmation":
+    print(result.text, result.sessions)
+    # Après confirmation explicite de l'utilisateur :
+    confirmed = confirm_calendar(result)
+    print(confirmed.ics)
+```
+
+Le résumé d'évaluation vérifie les actions et l'état final des tâches multi-étapes,
+ainsi que le taux pass³. Les réponses libres et la fidélité des conseils restent à
+annoter manuellement ; les sorties brutes, outils et erreurs sont gardés dans le JSONL.
+Les dates météo des cas de test étant fixes, exécuter le protocole pendant leur fenêtre
+de prévision, ou adapter les dates avant une exécution ultérieure.
+
+Campagne du 24 novembre 2026 (`results/week3-20261124T224551Z*`) : 40/40 cas
+exécutés sans erreur API pour chaque niveau ; Recall@5 = 1,00 et MRR = 0,975
+pour N1 ; abstention N1 = 4/5 sur les questions absentes ; N2 = 10/10 tâches
+multi-étapes au premier passage et pass³ = 10/10. Ces scores contrôlent les
+actions et états finaux par code, pas la qualité rédactionnelle des réponses.
+Une copie livrable de cette campagne est dans `evaluation/results/` : résultats
+bruts, résumé et 140 traces (40 N0, 40 N1, 60 N2, répétitions incluses).

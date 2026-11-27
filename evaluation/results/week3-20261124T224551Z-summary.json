@@ -1,0 +1,39 @@
+{
+  "documented_count": 20,
+  "recall_at_5": 1.0,
+  "mrr": 0.975,
+  "absent_count": 5,
+  "absent_top_similarities": [
+    0.6077,
+    0.3491,
+    0.2031,
+    0.4144,
+    0.4199
+  ],
+  "rag_abstention_rate": 0.8,
+  "level_0": {
+    "completed": 40,
+    "errors": 0,
+    "mean_latency_ms": 2696.8830350000644,
+    "mean_input_tokens": 285.625,
+    "mean_output_tokens": 303.6
+  },
+  "level_1": {
+    "completed": 40,
+    "errors": 0,
+    "mean_latency_ms": 2070.8666375003304,
+    "mean_input_tokens": 549.875,
+    "mean_output_tokens": 192.1
+  },
+  "level_2": {
+    "completed": 40,
+    "errors": 0,
+    "mean_latency_ms": 2760.666085000412,
+    "mean_input_tokens": 829.35,
+    "mean_output_tokens": 212.925,
+    "task_success_rate": 1.0,
+    "pass3_rate": 1.0
+  },
+  "raw_results": "evaluation\\results\\week3-20261124T224551Z.jsonl",
+  "answer_quality": "manual_review_required"
+}
