@@ -13,6 +13,7 @@ from runpilot.config import load_settings
 from runpilot.costs import estimate_usd
 from runpilot.level0 import generate_response
 from runpilot.level1 import answer
+from runpilot.planner import run_planner
 from runpilot.rag.index import search
 
 
@@ -61,7 +62,8 @@ def agent_row(result) -> dict:
             "input_tokens": result.input_tokens, "output_tokens": result.output_tokens,
             "estimated_usd": estimate_usd(result.input_tokens, result.output_tokens),
             "tools": result.tools, "steps": result.steps,
-            "session_count": len(result.sessions), "ics_created": result.ics is not None}
+            "session_count": len(result.sessions), "ics_created": result.ics is not None,
+            "plan": getattr(result, "plan", None)}
 
 
 def main() -> None:
@@ -75,7 +77,7 @@ def main() -> None:
     output = ROOT / "results"
     output.mkdir(exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    path = output / f"week3-{stamp}.jsonl"
+    path = output / f"week4-{stamp}.jsonl"
     rows = []
     with path.open("w", encoding="utf-8") as file:
         for case in cases:
@@ -90,10 +92,11 @@ def main() -> None:
                    "retrieved_sources": list(dict.fromkeys(hit.chunk.document_id for hit in hits)),
                    "retrieval_hits": [{"id": hit.chunk.id, "similarity": hit.similarity} for hit in hits]}
             if not args.retrieval_only:
-                for level, run in ((0, generate_response), (1, answer), (2, run_agent)):
+                for level, run in ((0, generate_response), (1, answer),
+                                   (2, run_agent), (3, run_planner)):
                     try:
                         result = run(case["query"], settings=settings, client=client)
-                        row[f"level_{level}"] = agent_row(result) if level == 2 else {
+                        row[f"level_{level}"] = agent_row(result) if level in (2, 3) else {
                             "text": result.text, "latency_ms": result.latency_ms,
                             "input_tokens": result.input_tokens,
                             "output_tokens": result.output_tokens,
@@ -112,12 +115,25 @@ def main() -> None:
                             attempts.append({"error": str(exc)})
                     row["level_2_repeats"] = attempts[1:]
                     row["level_2_pass3"] = all(task_success(case, attempt) for attempt in attempts)
+                    planner_attempts = [row["level_3"]]
+                    for _ in range(2):
+                        try:
+                            planner_attempts.append(
+                                agent_row(run_planner(case["query"], settings=settings,
+                                                      client=client))
+                            )
+                        except Exception as exc:
+                            planner_attempts.append({"error": str(exc)})
+                    row["level_3_repeats"] = planner_attempts[1:]
+                    row["level_3_pass3"] = all(
+                        task_success(case, attempt) for attempt in planner_attempts
+                    )
             file.write(json.dumps(row, ensure_ascii=False) + "\n")
             rows.append(row)
             print(f"{case['id']} terminé")
     summary = metrics(rows)
     if not args.retrieval_only:
-        for level in (0, 1, 2):
+        for level in (0, 1, 2, 3):
             completed = [r[f"level_{level}"] for r in rows if "error" not in r[f"level_{level}"]]
             summary[f"level_{level}"] = {
                 "completed": len(completed), "errors": len(rows) - len(completed),
@@ -130,9 +146,17 @@ def main() -> None:
                                                        if multi else None)
         summary["level_2"]["pass3_rate"] = (sum(r["level_2_pass3"] for r in multi) / len(multi)
                                               if multi else None)
+        summary["level_3"]["task_success_rate"] = (
+            sum(task_success(r, r["level_3"]) for r in multi) / len(multi)
+            if multi else None
+        )
+        summary["level_3"]["pass3_rate"] = (
+            sum(r["level_3_pass3"] for r in multi) / len(multi)
+            if multi else None
+        )
     summary["raw_results"] = str(path)
     summary["answer_quality"] = "manual_review_required"
-    summary_path = output / f"week3-{stamp}-summary.json"
+    summary_path = output / f"week4-{stamp}-summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
     print(json.dumps(summary, indent=2, ensure_ascii=False))
 

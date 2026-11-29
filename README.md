@@ -15,7 +15,7 @@ Le socle de la première semaine fournit :
 
 La semaine 2 ajoute le RAG N1, les trois outils déterministes, une interface simple et
 une première évaluation N0/N1. La semaine 3 ajoute la boucle agentique N2 et la confirmation
-du calendrier. L'extension N3 reste à venir.
+du calendrier. La semaine 4 ajoute le niveau N3 Plan-and-Execute.
 N0 ne consulte ni le corpus ni des services externes.
 
 ## Installation
@@ -122,3 +122,21 @@ multi-étapes au premier passage et pass³ = 10/10. Ces scores contrôlent les
 actions et états finaux par code, pas la qualité rédactionnelle des réponses.
 Une copie livrable de cette campagne est dans `evaluation/results/` : résultats
 bruts, résumé et 140 traces (40 N0, 40 N1, 60 N2, répétitions incluses).
+
+## Semaine 4 : Plan-and-Execute
+
+Le niveau 3 produit un plan structuré avec noms d'étapes, outils éventuels,
+arguments et dépendances. Les outils sont exécutés dans l'ordre du plan, avec
+une limite maximale d'étapes et d'appels. La météo utilise Open-Meteo uniquement
+lorsque les coordonnées et une date sont présentes. Le calendrier reste à l'état
+`pending_confirmation` jusqu'à une confirmation explicite de l'utilisateur.
+
+```powershell
+python eval.py
+streamlit run app.py
+```
+
+L'évaluation couvre maintenant N0, N1, N2 et N3 sur les 40 cas. Elle conserve les
+comparaisons de latence, tokens, coût estimé, taux de tâches N2/N3 et pass³. Les
+sorties détaillées restent les JSONL bruts ; la synthèse humaine reste requise pour
+l'exactitude rédactionnelle et la fidélité des conseils.
