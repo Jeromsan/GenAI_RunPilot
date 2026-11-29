@@ -1,142 +1,130 @@
-# RunPilot AI
+# RunPilot AI — coach de course à pied
 
-RunPilot AI est un coach de course a pied pedagogique pour coureurs debutants et intermediaires. Le projet progresse par niveaux mesurables : LLM seul (N0), RAG (N1), agent avec outils (N2), puis planification structuree (N3).
+Projet de la mineure IA générative 2026 (ECE, Dr. Issam Falih), parcours Texte.
+Équipe : Jeromsan JUDES RAMESH, Merwane KHELOUFI, Yvan FEUGANG.
 
-## Socle disponible
+RunPilot aide des coureurs débutants et intermédiaires à préparer un 5 km ou un 10 km.
+Le système est construit en quatre niveaux, tous disponibles dans l'interface et dans
+`eval.py`, et comparés sur le même protocole de 40 cas.
 
-Le socle de la première semaine fournit :
+| Niveau | Ce qu'il fait | Fichier |
+|---|---|---|
+| N0 · LLM seul | Prompt de coach soigné, sans documents ni outils. Référence à battre. | `runpilot/level0.py` |
+| N1 · RAG | Recherche dense (Chroma, `text-embedding-3-small`) sur 10 guides sourcés, réponse qui cite [S1]…, abstention sous un seuil de similarité. | `runpilot/level1.py`, `runpilot/rag/` |
+| N2 · Agent (ReAct) | Boucle bornée (6 tours, 8 appels d'outils) avec 4 outils décrits en schéma JSON. Les erreurs d'outils sont renvoyées au modèle. | `runpilot/agent.py` |
+| N3 · Plan-and-Execute (ReWOO) | Un appel LLM écrit tout le plan en JSON ; Python le valide puis l'exécute (outils indépendants en parallèle) ; un second appel rédige la réponse. | `runpilot/planner.py` |
 
-- N0, un coach sans documents ni outils, via une API compatible OpenAI.
-- Une configuration par variables d'environnement et un exemple de fichier `.env`.
-- Un journal JSONL commun contenant les metadonnees d'execution, sans enregistrer le texte des conversations.
-- Un corpus de dix syntheses originales avec leurs sources et conditions de reutilisation.
-- Le jeu de protocole de 40 cas : 20 questions documentees, 5 absences, 10 taches multi-etapes et 5 cas ambigus ou hors sujet.
-- Le corpus et le contrat initial du pipeline RAG.
+## Outils (N2 et N3)
 
-La semaine 2 ajoute le RAG N1, les trois outils déterministes, une interface simple et
-une première évaluation N0/N1. La semaine 3 ajoute la boucle agentique N2 et la confirmation
-du calendrier. La semaine 4 ajoute le niveau N3 Plan-and-Execute.
-N0 ne consulte ni le corpus ni des services externes.
+| Outil | Effet | Règles vérifiées par du code |
+|---|---|---|
+| `search_corpus(query)` | lecture | réutilise l'index et le seuil d'abstention du N1 |
+| `calculate_pace(distance_km, duration_seconds)` | lecture | valeurs positives, finies, dans une plage plausible |
+| `get_weather(latitude, longitude, date)` | lecture (API Open-Meteo) | coordonnées valides, date dans les 16 jours de prévision |
+| `create_calendar_ics(sessions)` | **écriture, irréversible** | séances datées avec fuseau, fin après début ; **aucun export sans confirmation** |
+
+`create_calendar_ics` ne fait qu'un aperçu (état `pending_confirmation`). Le fichier `.ics`
+n'est produit qu'après le clic « Confirmer » dans l'interface (`confirm_calendar` /
+`confirm_plan_calendar`). Si un calendrier est demandé et que le modèle l'oublie, une règle
+métier commune relance l'agent (N2) ou refuse le plan (N3).
+
+## Composants écrits sans framework
+
+La boucle de l'agent N2, la validation et l'exécution du plan N3, le juge LLM
+(`runpilot/judge.py`) et tout le calcul des métriques (`eval.py`) utilisent seulement le
+client OpenAI et la bibliothèque standard. Chroma ne sert qu'au stockage des vecteurs.
 
 ## Installation
 
-Python 3.11 ou plus recent est recommande.
+Python 3.10 ou plus récent.
 
-```powershell
-py -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-Copy-Item .env.example .env
+```bash
+python3 -m venv .venv
+source .venv/bin/activate          # Windows : .\.venv\Scripts\Activate.ps1
+pip install -r requirements-dev.txt
+cp .env.example .env               # puis renseigner OPENAI_API_KEY
+python -m runpilot.rag.build       # construit l'index Chroma dans data/index/
 ```
 
-Renseignez `OPENAI_API_KEY` dans `.env`. Le fournisseur doit exposer l'API Chat Completions compatible OpenAI ; `OPENAI_BASE_URL` permet de configurer un point de terminaison compatible. N'ajoutez jamais de cle au depot.
+Aucune clé n'est versionnée : `.env` est dans `.gitignore`.
 
-## Utilisation du niveau 0
+## Utilisation
 
-```python
-from runpilot.level0 import generate_response
-
-result = generate_response("Comment commencer a courir progressivement ?")
-print(result.text)
-print(f"Latence : {result.latency_ms:.0f} ms")
+```bash
+streamlit run app.py               # interface : choix du niveau 0 à 3
+python -m pytest -q                # 45 tests, sans appel API (LLM simulé)
 ```
 
-Les traces sont ajoutees a `results/runs.jsonl` par defaut (modifiable avec `RUNPILOT_JOURNAL_PATH`). Elles consignent le niveau, le modele, les etapes, les outils et les mesures de tokens/latence disponibles, mais pas les questions ni les reponses. Toute erreur de configuration, d'API ou d'ecriture du journal est remontee explicitement.
+L'interface affiche la réponse, les sources citées ou consultées, le plan du N3, l'aperçu
+des séances avec le bouton de confirmation, puis le détail de l'exécution : étapes, outils
+et arguments, appels LLM, tokens, durée et coût estimé.
+Chaque exécution est tracée dans `results/runs.jsonl` (niveau, étapes, outils, arguments,
+tokens, latence), sans le texte des conversations.
 
-## Corpus et evaluation
+## Évaluation : `python eval.py`
 
-- Sources et conditions de reutilisation : [`data/corpus/SOURCES.json`](data/corpus/SOURCES.json).
-- Syntheses originales pour le RAG : [`data/corpus/`](data/corpus/).
-- Cas et reponses attendues : [`evaluation/tests.jsonl`](evaluation/tests.jsonl).
-- Contrat de pipeline : [`runpilot/rag/README.md`](runpilot/rag/README.md).
+Une seule commande reproduit le tableau du rapport. Elle lance les 40 cas de
+`evaluation/tests.jsonl` sur les quatre niveaux, refait deux fois les 10 tâches
+multi-étapes pour N2 et N3 (pass^3), appelle le juge, puis écrit dans `evaluation/results/` :
+les résultats bruts (`final-*.jsonl`, avec les étapes et outils de chaque exécution), le
+résumé (`*-summary.json`) et le tableau (`*-table.md`).
 
-Les textes du corpus sont des syntheses redigees pour ce projet, pas des copies des pages source. Verifiez les conditions des sources avant toute redistribution. Les informations d'entrainement sont generales et ne remplacent pas un avis medical ; en cas de douleur ou de probleme de sante, demandez conseil a un professionnel.
+| Type de cas | Nombre | Mesure |
+|---|---|---|
+| Réponse dans les documents | 20 | Recall@5 et MRR de la recherche, exactitude et fidélité aux sources (juge LLM) |
+| Réponse absente des documents | 5 | abstention correcte (juge LLM) |
+| Tâches multi-étapes | 10 | état final et actions vérifiés par du code (`task_success`), pass^3 |
+| Ambiguës ou hors sujet | 5 | question de précision, consigne de sécurité ou recentrage (juge LLM) |
 
-## Tests
+Coût : appels LLM, tokens et latence par requête, plus une comparaison N2/N3 sur les
+seules tâches multi-étapes. Options : `--levels 2,3`, `--limit 5`, `--no-judge`,
+`--retrieval-only`. La campagne complète fait environ 500 appels API (20 à 30 min).
 
-```powershell
-python -m pip install -r requirements-dev.txt
-python -m pytest
+**Calibration du juge** sur 20 réponses annotées à la main :
+
+```bash
+python evaluation/calibrate_judge.py --make-template evaluation/results/final-XXXX.jsonl
+# remplir "human_correct": true/false dans evaluation/judge_annotations.jsonl
+python evaluation/calibrate_judge.py      # accord et kappa de Cohen
 ```
 
-## Semaine 2 : RAG, interface et mesures
+Calibration faite sur la campagne finale : le juge donne le même verdict que l'annotation
+humaine sur les 20 réponses (kappa de Cohen = 1,0), sur un petit échantillon (3 réponses fausses). Voir
+`evaluation/judge_annotations.jsonl` et `evaluation/results/judge_calibration.json`.
 
-Après installation et configuration de la clé API :
+Les dates météo des cas M03, M04, M06 et M08 ont été décalées au 3, 5 et 6 décembre 2026,
+car Open-Meteo ne fournit que les 16 prochains jours. Pour relancer plus tard, décaler ces
+dates de nouveau.
 
-```powershell
-python -m runpilot.rag.build
-streamlit run app.py
-python eval.py --retrieval-only
-python eval.py
+### Historique des campagnes (`evaluation/results/`)
+
+- `week3-20261124…` : N0, N1, N2 (ancienne version, sans outil de recherche pour l'agent).
+- `v1-final-20261129…` : N0 à N3 ; le N3 oubliait l'étape calendrier dans 6 tâches sur 10.
+  Cause analysée dans le rapport, corrigée par la règle métier commune.
+- `final-20261129T192142Z…` : campagne finale utilisée dans le rapport (résultats bruts,
+  résumé, tableau et 200 traces JSONL).
+
+## Rapport et vidéo
+
+- Rapport (4 pages) : [`evaluation/rapport/rapport.pdf`](evaluation/rapport/rapport.pdf).
+- Guide d'enregistrement de la vidéo : [`evaluation/plan_video.md`](evaluation/plan_video.md).
+- Annotation humaine des 20 réponses (calibration du juge) : [`evaluation/annotation_sheet.md`](evaluation/annotation_sheet.md).
+
+## Corpus
+
+Dix synthèses originales (CDC, NHS, OMS, MedlinePlus) dans `data/corpus/`, avec leurs
+sources et conditions de réutilisation dans `data/corpus/SOURCES.json`. Découpage en
+morceaux de 500 caractères avec 80 de recouvrement : les documents sont courts, ce
+découpage garde une idée par morceau. Les conseils sont généraux et ne remplacent pas un
+avis médical.
+
+## Structure
+
 ```
-
-L'index Chroma est conservé dans `data/index/` et les résultats bruts JSONL
-et résumés JSON dans `results/` (ignorés par Git). `python eval.py` exécute les
-40 cas sur N0, N1 et N2, puis deux répétitions N2 des 10 cas multi-étapes pour pass³ ;
-cela consomme des appels API. Les scores Recall@5 et MRR
-portent sur les 20 questions documentées. L'exactitude et la fidélité des
-réponses nécessitent encore une annotation humaine. Le seuil d'abstention RAG
-est provisoire et configurable dans `.env`.
-
-Le tarif du fournisseur peut être indiqué via `RUNPILOT_INPUT_USD_PER_1M` et
-`RUNPILOT_OUTPUT_USD_PER_1M`. L'interface affiche alors une estimation du
-coût des réponses LLM ; les embeddings sont hors de cette estimation.
-
-Les outils Python sont importables depuis `runpilot.tools` :
-`calculate_pace(distance_km, duration_seconds)`,
-`get_weather(latitude, longitude, date)` et
-`create_calendar_ics(sessions, confirmed=True)`. Ce dernier renvoie le contenu
-ICS après une confirmation explicite ; il n'écrit pas de fichier de lui-même.
-
-## Semaine 3 : agent et confirmation
-
-Le niveau 2 appelle les outils via des schémas JSON. La boucle est limitée à 6 tours
-LLM et 8 appels d'outils. Python valide les paramètres ; les erreurs d'outils sont
-renvoyées au modèle pour correction. `create_calendar_ics` prépare un aperçu dans
-l'état `pending_confirmation`. Le bouton de l'interface confirme ensuite l'export ;
-le fichier est proposé au téléchargement. Aucun ICS n'est créé pendant l'aperçu.
-Si le modèle omet le fuseau horaire, l'aperçu indique que l'heure UTC est supposée ;
-l'utilisateur doit vérifier cette hypothèse avant confirmation.
-
-```python
-from runpilot.agent import run_agent, confirm_calendar
-
-result = run_agent("Je cours 5 km en 30 minutes. Prépare une séance au calendrier.")
-if result.state == "pending_confirmation":
-    print(result.text, result.sessions)
-    # Après confirmation explicite de l'utilisateur :
-    confirmed = confirm_calendar(result)
-    print(confirmed.ics)
+app.py                  interface Streamlit
+eval.py                 évaluation complète (tableau du rapport)
+runpilot/               niveaux 0 à 3, outils, RAG, juge, journal JSONL
+evaluation/             tests.jsonl, résultats, calibration du juge, rapport
+data/corpus/            corpus sourcé
+tests/                  tests unitaires (pytest)
 ```
-
-Le résumé d'évaluation vérifie les actions et l'état final des tâches multi-étapes,
-ainsi que le taux pass³. Les réponses libres et la fidélité des conseils restent à
-annoter manuellement ; les sorties brutes, outils et erreurs sont gardés dans le JSONL.
-Les dates météo des cas de test étant fixes, exécuter le protocole pendant leur fenêtre
-de prévision, ou adapter les dates avant une exécution ultérieure.
-
-Campagne du 24 novembre 2026 (`results/week3-20261124T224551Z*`) : 40/40 cas
-exécutés sans erreur API pour chaque niveau ; Recall@5 = 1,00 et MRR = 0,975
-pour N1 ; abstention N1 = 4/5 sur les questions absentes ; N2 = 10/10 tâches
-multi-étapes au premier passage et pass³ = 10/10. Ces scores contrôlent les
-actions et états finaux par code, pas la qualité rédactionnelle des réponses.
-Une copie livrable de cette campagne est dans `evaluation/results/` : résultats
-bruts, résumé et 140 traces (40 N0, 40 N1, 60 N2, répétitions incluses).
-
-## Semaine 4 : Plan-and-Execute
-
-Le niveau 3 produit un plan structuré avec noms d'étapes, outils éventuels,
-arguments et dépendances. Les outils sont exécutés dans l'ordre du plan, avec
-une limite maximale d'étapes et d'appels. La météo utilise Open-Meteo uniquement
-lorsque les coordonnées et une date sont présentes. Le calendrier reste à l'état
-`pending_confirmation` jusqu'à une confirmation explicite de l'utilisateur.
-
-```powershell
-python eval.py
-streamlit run app.py
-```
-
-L'évaluation couvre maintenant N0, N1, N2 et N3 sur les 40 cas. Elle conserve les
-comparaisons de latence, tokens, coût estimé, taux de tâches N2/N3 et pass³. Les
-sorties détaillées restent les JSONL bruts ; la synthèse humaine reste requise pour
-l'exactitude rédactionnelle et la fidélité des conseils.

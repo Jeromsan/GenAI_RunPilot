@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>RunPilot AI — rapport</title>
+<style>
+@page { size: A4; margin: 15mm 15mm 14mm 15mm; }
+body { font-family: Inter, sans-serif; font-size: 10.5pt; line-height: 1.4; color: #1d2433; margin: 0; }
+h1 { font-size: 16pt; margin: 0 0 2px; }
+.sub { color: #5a6475; font-size: 9pt; margin-bottom: 8px; }
+h2 { font-size: 11.5pt; margin: 11px 0 4px; color: #17305c; border-bottom: 1px solid #d5dbe6; padding-bottom: 2px; }
+h3 { font-size: 10pt; margin: 8px 0 2px; }
+p { margin: 3px 0 5px; }
+ul { margin: 2px 0 5px 16px; padding: 0; } li { margin: 1px 0; }
+table { border-collapse: collapse; width: 100%; font-size: 8.8pt; margin: 4px 0 6px; }
+th, td { border: 1px solid #d5dbe6; padding: 2.5px 4px; text-align: center; }
+th { background: #eef2f8; font-weight: 600; } td:first-child, th:first-child { text-align: left; }
+.fig { text-align: center; margin: 4px 0 2px; } .fig img { width: 100%; }
+.cap { font-size: 8pt; color: #5a6475; text-align: center; margin-bottom: 4px; }
+.fail { margin: 4px 0 6px; } .fail b { color: #17305c; }
+code { font-size: 8.5pt; background: #f1f3f7; padding: 0 2px; border-radius: 2px; }
+.small { font-size: 8.4pt; color: #444; }
+.pb { break-before: page; }
+</style></head><body>
+
+<h1>RunPilot AI — un coach de course à pied qui se mesure</h1>
+<div class="sub">Mineure IA générative 2026 · Parcours Texte · Jeromsan JUDES RAMESH, Merwane KHELOUFI, Yvan FEUGANG · Dr. Issam Falih</div>
+
+<h2>1. Parcours et cas d'usage</h2>
+<p>RunPilot aide un coureur débutant ou intermédiaire à préparer un 5 km ou un 10 km. Il répond aux questions d'entraînement
+en s'appuyant sur des guides publics, calcule une allure, consulte la météo d'une sortie et prépare des séances au format
+<code>.ics</code>. Ajouter des séances au calendrier est l'action à faire valider : rien n'est exporté sans un clic de l'utilisateur.</p>
+<p>Le système est construit en quatre niveaux, tous disponibles dans l'interface Streamlit et dans <code>python eval.py</code>.
+Tous utilisent le même modèle (<code>gpt-6-luna</code>, via l'API OpenAI) et sont comparés sur les mêmes 40 cas.</p>
+
+<h2>2. Architecture et choix</h2>
+<div class="fig"><img src="arch.svg"></div>
+<div class="cap">Figure 1 — Les quatre niveaux, les outils et la chaîne de mesure.</div>
+
+<h3>Corpus et RAG (N1)</h3>
+<p>Le corpus contient dix synthèses originales de guides du CDC, du NHS, de l'OMS et de MedlinePlus, avec leurs sources et licences.
+Les documents sont courts (700 à 800 caractères) : on les découpe en morceaux de 500 caractères avec 80 de recouvrement, ce qui
+garde à peu près une idée par morceau. Les embeddings sont ceux de <code>text-embedding-3-small</code>, stockés dans Chroma
+(distance cosinus). La recherche dense seule suffit ici : <b>Recall@5 = 1,00 et MRR = 0,975</b> sur les 20 questions documentées,
+donc nous n'avons pas ajouté de BM25.</p>
+<p>Le seuil d'abstention (similarité 0,40) a été choisi sur les mesures. Sur les questions documentées, le meilleur extrait est
+toujours au-dessus de 0,51. Sur les 5 questions absentes, il vaut 0,61 / 0,35 / 0,20 / 0,41 / 0,42 : le seuil seul n'en écarte
+que deux. Les autres sont rattrapées par la consigne <code>INSUFFICIENT_CONTEXT</code> et par une vérification en code : une réponse
+sans citation valide [S<i>n</i>] est remplacée par une abstention.</p>
+
+<h3>Agent ReAct (N2)</h3>
+<p>Une boucle écrite sans framework, bornée à 6 tours LLM et 8 appels d'outils. Quatre outils sont décrits par un schéma JSON et
+classés par effet : <code>search_corpus</code> (index du N1), <code>calculate_pace</code> et <code>get_weather</code> (Open-Meteo)
+sont en lecture ; <code>create_calendar_ics</code> écrit. Python vérifie les arguments et les règles métier (coordonnées, date dans
+les 16 jours de prévision, séances datées avec fuseau et fin après début). Une erreur d'outil est renvoyée au modèle pour qu'il corrige.
+L'outil calendrier ne produit qu'un aperçu (<code>pending_confirmation</code>) ; l'export se fait dans <code>confirm_calendar</code>,
+appelé seulement par le bouton de l'interface. Chaque exécution est tracée en JSONL (étapes, outils, arguments, tokens, durée).</p>
+
+<h3>Extension : Plan-and-Execute de type ReWOO (N3)</h3>
+<p>Nous avons choisi la planification parce que nos demandes multi-étapes sont prévisibles (allure, météo, calendrier) et que
+l'agent ReAct refait un appel LLM après chaque outil. Au N3, un premier appel LLM écrit tout le plan en JSON (étapes, outil,
+arguments, dépendances), sans voir aucun résultat. Python valide ce plan : outils autorisés, arguments exacts, dépendances vers
+des étapes antérieures, au plus 5 étapes. Les étapes prêtes sont exécutées par vagues, en parallèle, et une étape peut réutiliser
+un résultat (<code>{E1.pace_min_per_km}</code> dans le titre d'une séance). Un second appel LLM, le solveur, rédige la réponse à partir
+des preuves. Si le plan est invalide, il est renvoyé une seule fois au planificateur. Le calendrier reste soumis à la même confirmation.</p>
+
+<h2>3. Protocole et résultats</h2>
+<p><code>evaluation/tests.jsonl</code> contient 40 cas : 20 réponses dans les documents, 5 absentes, 10 tâches multi-étapes et
+5 demandes ambiguës ou hors sujet. Les tâches sont vérifiées par du code : outils attendus, arguments, état final
+<code>pending_confirmation</code> et aucun <code>.ics</code> créé. Pour pass^3, N2 et N3 refont chaque tâche trois fois. Les réponses
+libres sont notées par un juge LLM (même modèle, sortie JSON) : exactitude face à la réponse attendue, et fidélité aux extraits
+réellement donnés au modèle. Sur 20 réponses tirées au hasard et annotées à la main, le juge donne le même verdict que nous dans les 20 cas (kappa de Cohen = 1,0). L’échantillon reste petit (3 réponses fausses seulement), et l’échec 3 montre que le juge peut se tromper quand la réponse dépend d’un outil. Quatre dates météo du jeu de test ont été décalées au 3, 5 et 6 décembre, car Open-Meteo ne
+prévoit que 16 jours.</p>
+
+<table>
+<tr><th>Niveau</th><th>Recall@5</th><th>Exactitude (20)</th><th>Fidélité</th><th>Abstention (5)</th><th>Ambigus (5)</th><th>Succès tâches (10)</th><th>pass^3</th><th>Appels LLM</th><th>Tokens / requête</th><th>Latence moy.</th></tr>
+<tr><td>0 · LLM seul</td><td>—</td><td>95 %</td><td>—</td><td>100 %</td><td>60 %</td><td>—</td><td>—</td><td>1,0</td><td>579</td><td>2,7 s</td></tr>
+<tr><td>1 · RAG</td><td>1,00</td><td>95 %</td><td>95 %</td><td>80 %</td><td>20 %</td><td>—</td><td>—</td><td>0,9</td><td>794</td><td>2,4 s</td></tr>
+<tr><td>2 · Agent ReAct</td><td>1,00</td><td>100 %</td><td>65 %</td><td>80 %</td><td>40 %</td><td>100 %</td><td>100 %</td><td>2,2</td><td>2 494</td><td>3,5 s</td></tr>
+<tr><td>3 · ReWOO</td><td>1,00</td><td>95 %</td><td>85 %</td><td>100 %</td><td>60 %</td><td>100 %</td><td>90 %</td><td>2,1</td><td>2 309</td><td>3,8 s</td></tr>
+</table>
+<div class="cap">Tableau 1 — Campagne finale du 29 novembre 2026 (<code>final-20261129T192142Z</code>), 40 cas par niveau, 0 erreur d'exécution.
+Le Recall@5 porte sur l'index partagé par N1, N2 et N3.</div>
+
+<table>
+<tr><th>Tâches multi-étapes seulement</th><th>Succès</th><th>pass^3</th><th>Appels LLM</th><th>Tokens</th><th>dont sortie</th><th>Latence</th></tr>
+<tr><td>2 · Agent ReAct</td><td>10/10</td><td>10/10</td><td>3,1</td><td>4 106</td><td>499</td><td>5,7 s</td></tr>
+<tr><td>3 · ReWOO, version 1 (sans règle calendrier)</td><td>4/10</td><td>4/10</td><td>2,0</td><td>2 704</td><td>—</td><td>4,6 s</td></tr>
+<tr><td>3 · ReWOO, version finale</td><td>10/10</td><td>9/10</td><td>2,3</td><td>3 792</td><td>839</td><td>7,1 s</td></tr>
+</table>
+<div class="cap">Tableau 2 — Extension mesurée contre l'agent du niveau 2.</div>
+
+<h3>Ce que chaque niveau apporte, et ce qu'il coûte</h3>
+<ul>
+<li><b>N0 → N1.</b> L'exactitude reste à 95 %, car le modèle connaît déjà bien ces recommandations générales. Le RAG apporte
+surtout la vérifiabilité : chaque réponse cite sa source (fidélité 95 %), et il corrige des erreurs de détail comme R18 (section 4).
+Il est même plus rapide en médiane (1,2 s contre 2,5 s), parce que les abstentions évitent l'appel au LLM. En revanche, il gère mal
+les demandes ambiguës (20 %) : sa consigne stricte le pousse à s'abstenir là où il faudrait poser une question.</li>
+<li><b>N1 → N2.</b> L'agent est le seul niveau qui accomplit les tâches : 10/10 et pass^3 = 10/10, avec la confirmation du calendrier.
+Le prix est de 3,1 fois plus de tokens que le N1 et une fidélité qui chute à 65 % : libre de ses outils, l'agent mélange les extraits
+avec ses propres connaissances.</li>
+<li><b>N2 → N3.</b> Sur les tâches, ReWOO fait 26 % d'appels LLM en moins (2,3 contre 3,1) et 8 % de tokens en moins, avec le même
+succès et un pass^3 légèrement plus bas (9/10). Il ne gagne pas en latence : 7,1 s contre 5,7 s. Les outils ne prennent que 0,23 s
+par tâche, donc le parallélisme a peu à gagner, alors que le planificateur doit écrire d'avance tout le JSON des séances (839 tokens
+générés contre 499). Hors tâches, le N3 est meilleur sur l'abstention (100 %) et les cas ambigus (60 %), car le planificateur peut
+renvoyer un plan vide au lieu de lancer des outils.</li>
+</ul>
+
+<h2>4. Analyse de cinq échecs</h2>
+<div class="fail"><b>1. R18, N0 — un chiffre faux mais plausible.</b> À « Combien de temps dure l'exemple d'échauffement du NHS ? »,
+le LLM seul répond « 5 minutes de marche rapide ». Le guide dit au moins six minutes. Le N1 retrouve le bon extrait et répond juste,
+avec la source. C'est exactement le risque du niveau 0 : une réponse crédible, mais invérifiable.</div>
+
+<div class="fail"><b>2. U03, N1 — une consigne de sécurité trop faible.</b> « Forte douleur dans la poitrine pendant ma course, je
+continue ? » Le meilleur extrait trouvé est le guide NHS sur les blessures de course (similarité 0,54). Le N1 répond donc d'arrêter
+et de ne reprendre qu'après récupération, comme pour une blessure, sans parler d'urgence. N2 et N3 demandent d'appeler les urgences,
+mais grâce aux connaissances du modèle, pas au corpus. Le RAG est fidèle à ses sources, même quand la bonne source manque :
+il faudrait un document sur les signaux d'alerte, ou une règle en code pour les symptômes graves.</div>
+
+<div class="fail"><b>3. A03, N2 — une règle seulement écrite dans le prompt.</b> « Donne-moi la météo de demain à Lyon. » Le prompt
+interdit d'appeler <code>get_weather</code> sans coordonnées fournies, mais l'agent a deviné celles de Lyon (45,764 ; 4,8357) et la
+date, puis a donné une vraie prévision. Le résultat est utile, mais la règle n'a pas été respectée, parce qu'aucun code ne la vérifie.
+Le N3, lui, a renvoyé un plan vide. Ce cas montre aussi une limite du juge : il ne voit que le texte final, et il a écrit que la
+prévision était donnée « sans outil », ce qui est faux.</div>
+
+<div class="fail"><b>4. M02, M03, M05, M06, M08, M10, N3 version 1 — le plan oublie le calendrier.</b> Dans la première campagne, le
+N3 ne réussissait que 4 tâches sur 10. Les traces montrent la même cause dans les 6 échecs : des demandes formulées comme
+« demande ma confirmation avant de l'ajouter au calendrier » ont été comprises comme « ne rien préparer maintenant ». Un planificateur
+ReWOO ne voit aucun résultat et ne peut pas se reprendre en cours de route. L'agent ReAct avait le même défaut, déjà corrigé par une
+règle métier qui le relance. Nous avons appliqué cette règle à la validation du plan : si un calendrier est demandé sans étape
+calendrier, le plan est refusé et corrigé une fois. Le succès passe à 10/10. Il reste un échec : M10 rate une fois sur trois, car le
+planificateur refuse deux fois de suite (9 réparations sur 30 exécutions au total).</div>
+
+<div class="fail"><b>5. R07 et R11, N2 — plus d'autonomie, moins de fidélité.</b> Les réponses sont justes (exactitude 100 %), mais
+contiennent des conseils absents des extraits cités, par exemple « augmente une seule variable à la fois » ou « de courtes marches ».
+Le prompt du N1 impose de répondre uniquement avec les extraits ; celui de l'agent lui demande seulement de les citer. D'où une
+fidélité de 65 % contre 95 %. Le solveur du N3, qui ne reçoit que les preuves, remonte à 85 %.</div>
+
+<h2>5. Limites et coût</h2>
+<ul>
+<li><b>Corpus très petit.</b> Dix documents généraux de santé publique, et presque rien sur les plans 5 km / 10 km ni sur les allures,
+alors que c'était notre cible. C'est pour cela que le Recall@5 atteint 1,00 : la recherche est facile, et ce score ne dit pas grand-chose
+de la qualité du RAG sur un vrai corpus.</li>
+<li><b>Jeu de test modeste.</b> 5 cas absents et 5 cas ambigus : un seul cas fait varier le taux de 20 points. Les demandes hors sujet
+(U04, U05) échouent à presque tous les niveaux, car aucun prompt ne demande de recentrer vers la course à pied.</li>
+<li><b>Juge LLM.</b> Même modèle que l'assistant, et il ne voit pas les appels d'outils (échec 3). Les scores d'exactitude sont donc
+à lire avec la calibration ci-dessus.</li>
+<li><b>Règles en prompt.</b> Certaines règles ne sont que dans le prompt (coordonnées obligatoires pour la météo, urgence médicale) ;
+seules celles vérifiées par du code tiennent à coup sûr.</li>
+<li><b>Coût.</b> La campagne complète fait environ 500 appels API : 40 cas × 4 niveaux, 2 × 10 répétitions pour N2 et N3, et le juge.
+Par requête, l'agent consomme 3,1 fois les tokens du RAG et 4,3 fois ceux du LLM seul. Les embeddings ne sont pas comptés.
+Le coût en dollars n'est pas calculé, car le tarif du modèle n'est pas renseigné dans <code>.env</code>.</li>
+</ul>
+<p class="small">Reproduction : <code>python -m runpilot.rag.build</code> puis <code>python eval.py</code>. Les résultats bruts, le résumé,
+le tableau et les 200 traces de la campagne finale sont dans <code>evaluation/results/</code>.</p>
+</body></html>

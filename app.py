@@ -39,6 +39,18 @@ if result is not None:
     st.write(result.text)
     for source in getattr(result, "sources", []):
         st.markdown(f"[{source['marker']}] [{source['title']}]({source['url']}) — {source['publisher']}")
+    searched = {excerpt["document_id"]: excerpt for tool in getattr(result, "tools", [])
+                if tool["name"] == "search_corpus" and tool["status"] == "succeeded"
+                for excerpt in tool["result"]["excerpts"]}
+    if searched:
+        st.markdown("**Sources consultées**")
+        for doc_id, excerpt in searched.items():
+            st.markdown(f"[{doc_id}] [{excerpt['title']}]({excerpt['url']})")
+    if getattr(result, "plan", None):
+        st.markdown("**Plan (niveau 3)**")
+        st.dataframe([{"Étape": step["id"], "Outil": step["tool"],
+                       "Dépend de": ", ".join(step["depends_on"]) or "—"} for step in result.plan],
+                     hide_index=True)
 
     if getattr(result, "state", None) == "pending_confirmation":
         st.subheader("Aperçu des séances")
@@ -70,6 +82,10 @@ if result is not None:
                           for hit in result.hits], hide_index=True)
         for step in getattr(result, "steps", []):
             st.json(step)
+        llm_calls = sum(step.get("name") in {"llm", "planner", "solver"}
+                        for step in getattr(result, "steps", []))
+        if llm_calls:
+            st.write(f"Appels LLM : {llm_calls}")
         for tool in getattr(result, "tools", []):
             st.json(tool)
         st.caption("Traces JSONL : results/runs.jsonl")

@@ -1,6 +1,7 @@
 """Bounded N2 tool-calling agent with a separate calendar confirmation step."""
 
 import json
+import os
 import re
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
@@ -11,11 +12,16 @@ from openai import OpenAI
 
 from runpilot.config import Settings, load_settings
 from runpilot.journal import JsonlJournal
+from runpilot.rag.index import search
 from runpilot.tools import calculate_pace, create_calendar_ics, get_weather
 from runpilot.tools.calendar import validate_sessions
 
 
 TOOL_SCHEMAS = [
+    {"type": "function", "function": {"name": "search_corpus",
+     "description": "Cherche dans les guides sourcés (CDC, NHS, OMS, MedlinePlus) les extraits utiles à la question.",
+     "parameters": {"type": "object", "properties": {"query": {"type": "string"}},
+                    "required": ["query"], "additionalProperties": False}}},
     {"type": "function", "function": {"name": "calculate_pace", "description": "Calcule l'allure moyenne d'une course.",
      "parameters": {"type": "object", "properties": {"distance_km": {"type": "number"},
                                                "duration_seconds": {"type": "number"}},
@@ -35,6 +41,9 @@ TOOL_SCHEMAS = [
 
 SYSTEM_PROMPT = """Tu es RunPilot, coach de course prudent. Réponds en français.
 Utilise les outils pour tout calcul d'allure, toute météo et toute préparation de calendrier demandés.
+Pour un conseil d'entraînement ou une question factuelle, appelle d'abord search_corpus et cite
+les sources utilisées sous la forme [document_id]. Si les extraits ne répondent pas, dis-le
+au lieu d'inventer.
 N'appelle calculate_pace que si une distance et une durée de course sont fournies.
 N'appelle get_weather que si les coordonnées et une date sont fournies.
 N'appelle create_calendar_ics que si un calendrier ou un événement est demandé explicitement.
@@ -61,6 +70,12 @@ class AgentResult:
     ics: str | None = None
 
 
+def calendar_is_requested(user_message: str) -> bool:
+    """Business rule shared by N2 and N3: an explicit calendar request needs a preview."""
+    return bool(re.search(r"calendrier|\.ics\b|événement calendrier|evenement calendrier",
+                          user_message, re.I))
+
+
 def _arguments(call: Any) -> dict[str, Any]:
     value = json.loads(call.function.arguments)
     if not isinstance(value, dict):
@@ -68,12 +83,31 @@ def _arguments(call: Any) -> dict[str, Any]:
     return value
 
 
-def _run_tool(name: str, args: dict[str, Any]) -> Any:
-    expected = {"calculate_pace": {"distance_km", "duration_seconds"},
+def search_corpus(query: str, client: Any, *, top_k: int = 5) -> dict[str, Any]:
+    """Return the corpus excerpts above the N1 abstention threshold."""
+    if not isinstance(query, str) or not query.strip():
+        raise ValueError("query must be a nonempty string")
+    if client is None:
+        raise RuntimeError("search_corpus needs an embeddings client")
+    threshold = float(os.getenv("RUNPILOT_RAG_MIN_SIMILARITY", "0.40"))
+    hits = search(query, client, top_k=top_k)
+    relevant = [hit for hit in hits if hit.similarity >= threshold]
+    return {"retrieved": [hit.chunk.document_id for hit in hits],
+            "excerpts": [{"document_id": hit.chunk.document_id, "title": hit.chunk.title,
+                          "url": hit.chunk.url, "similarity": round(hit.similarity, 3),
+                          "text": hit.chunk.text} for hit in relevant],
+            "found": bool(relevant)}
+
+
+def _run_tool(name: str, args: dict[str, Any], client: Any | None = None) -> Any:
+    expected = {"search_corpus": {"query"},
+                "calculate_pace": {"distance_km", "duration_seconds"},
                 "get_weather": {"latitude", "longitude", "date"},
                 "create_calendar_ics": {"sessions"}}
     if name not in expected or set(args) != expected[name]:
         raise ValueError("unknown tool or invalid arguments")
+    if name == "search_corpus":
+        return search_corpus(args["query"], client)
     if name == "calculate_pace":
         return calculate_pace(**args)
     if name == "get_weather":
@@ -124,7 +158,7 @@ def run_agent(user_message: str, *, settings: Settings | None = None, client: An
     sessions: list[dict[str, Any]] = []
     state = "completed"
     text = ""
-    calendar_requested = bool(re.search(r"calendrier|\.ics\b|événement calendrier|evenement calendrier", user_message, re.I))
+    calendar_requested = calendar_is_requested(user_message)
     calendar_reminded = False
     try:
         for turn in range(max_turns):
@@ -171,12 +205,12 @@ def run_agent(user_message: str, *, settings: Settings | None = None, client: An
                 args = {}
                 try:
                     args = _arguments(call)
-                    output = _run_tool(name, args)
+                    output = _run_tool(name, args, client)
                     status = "pending_confirmation" if name == "create_calendar_ics" else "succeeded"
                     if status == "pending_confirmation":
                         sessions = output["sessions"]
                         pending = True
-                except (ValueError, TypeError, RuntimeError, KeyError) as exc:
+                except (ValueError, TypeError, RuntimeError, KeyError, FileNotFoundError) as exc:
                     output = {"error": str(exc)}
                     status = "failed"
                 tools.append({"name": name, "arguments": args, "status": status, "result": output})
@@ -187,7 +221,7 @@ def run_agent(user_message: str, *, settings: Settings | None = None, client: An
                 state = "pending_confirmation"
                 details = [f"{s['title']} : {s['start']} → {s['end']}" for s in sessions]
                 results = [f"{t['name']} : {json.dumps(t['result'], ensure_ascii=False)}"
-                           for t in tools if t["status"] == "succeeded"]
+                           for t in tools if t["status"] == "succeeded" and t["name"] != "search_corpus"]
                 text = "Aperçu du calendrier :\n" + "\n".join(details)
                 if results:
                     text = "Résultats des outils :\n" + "\n".join(results) + "\n\n" + text
