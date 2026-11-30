@@ -1,11 +1,38 @@
-# RunPilot AI — coach de course à pied
+# RunPilot AI : un coach de course à pied en quatre niveaux
 
-Projet de la mineure IA générative 2026 (ECE, Dr. Issam Falih), parcours Texte.
-Équipe : Jeromsan JUDES RAMESH, Merwane KHELOUFI, Yvan FEUGANG.
+**Projet IA générative 2026** · ECE Paris · Dr. Issam Falih · Parcours Texte
+
+**Équipe :** Jeromsan JUDES RAMESH, Merwane KHELOUFI, Yvan FEUGANG
 
 RunPilot aide des coureurs débutants et intermédiaires à préparer un 5 km ou un 10 km.
-Le système est construit en quatre niveaux, tous disponibles dans l'interface et dans
-`eval.py`, et comparés sur le même protocole de 40 cas.
+Il répond aux questions d'entraînement à partir de guides publics sourcés, calcule une allure,
+consulte la météo d'une sortie et prépare des séances au format `.ics`, qui ne sont exportées
+qu'après confirmation de l'utilisateur.
+
+## Livrables
+
+| Livrable demandé | Où le trouver |
+|---|---|
+| 1 · Code source (README, `requirements.txt`, `.env.example`, aucune clé) | ce dépôt ; `python eval.py` reproduit le tableau de résultats |
+| 2 · Protocole de test et résultats (tests, résultats bruts par niveau, traces) | [`evaluation/tests.jsonl`](evaluation/tests.jsonl) et [`evaluation/results/`](evaluation/results/) |
+| 3 · Rapport PDF (4 pages) | [`evaluation/rapport/rapport.pdf`](evaluation/rapport/rapport.pdf) |
+| 4 · Vidéo de démonstration (3 à 5 min) | [vidéo sur Google Drive](https://drive.google.com/file/d/1Bp5kh2lEAoW6LNiSeGk5SVr0WEmVpH9M/view?usp=sharing) |
+
+## Résultats (campagne finale du 29 novembre 2026)
+
+| Niveau | Recall@5 | Exactitude (20) | Fidélité | Abstention (5) | Ambigus (5) | Tâches (10) | pass^3 | Appels LLM | Tokens / requête | Latence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| N0 · LLM seul | — | 95 % | — | 100 % | 60 % | — | — | 1,0 | 579 | 2,7 s |
+| N1 · RAG | 1,00 | 95 % | 95 % | 80 % | 20 % | — | — | 0,9 | 794 | 2,4 s |
+| N2 · Agent ReAct | 1,00 | 100 % | 65 % | 80 % | 40 % | 100 % | 100 % | 2,2 | 2 494 | 3,5 s |
+| N3 · ReWOO | 1,00 | 95 % | 85 % | 100 % | 60 % | 100 % | 90 % | 2,1 | 2 309 | 3,8 s |
+
+Sur les seules tâches multi-étapes, le N3 fait 2,3 appels LLM contre 3,1 pour le N2 (−26 %),
+avec 8 % de tokens en moins, mais une latence plus élevée (7,1 s contre 5,7 s). L'analyse
+complète, dont cinq échecs, est dans le rapport. Tableau source :
+[`evaluation/results/final-20261129T192142Z-table.md`](evaluation/results/final-20261129T192142Z-table.md).
+
+## Les quatre niveaux
 
 | Niveau | Ce qu'il fait | Fichier |
 |---|---|---|
@@ -90,6 +117,7 @@ python evaluation/calibrate_judge.py      # accord et kappa de Cohen
 
 Calibration faite sur la campagne finale : le juge donne le même verdict que l'annotation
 humaine sur les 20 réponses (kappa de Cohen = 1,0), sur un petit échantillon (3 réponses fausses). Voir
+[`evaluation/annotation_sheet.md`](evaluation/annotation_sheet.md) (lecture humaine),
 `evaluation/judge_annotations.jsonl` et `evaluation/results/judge_calibration.json`.
 
 Les dates météo des cas M03, M04, M06 et M08 ont été décalées au 3, 5 et 6 décembre 2026,
@@ -103,11 +131,6 @@ dates de nouveau.
   Cause analysée dans le rapport, corrigée par la règle métier commune.
 - `final-20261129T192142Z…` : campagne finale utilisée dans le rapport (résultats bruts,
   résumé, tableau et 200 traces JSONL).
-
-## Rapport et vidéo
-
-- Rapport (4 pages) : [`evaluation/rapport/rapport.pdf`](evaluation/rapport/rapport.pdf).
-- Annotation humaine des 20 réponses (calibration du juge) : [`evaluation/annotation_sheet.md`](evaluation/annotation_sheet.md).
 
 ## Corpus
 
@@ -123,7 +146,7 @@ avis médical.
 app.py                  interface Streamlit
 eval.py                 évaluation complète (tableau du rapport)
 runpilot/               niveaux 0 à 3, outils, RAG, juge, journal JSONL
-evaluation/             tests.jsonl, résultats, calibration du juge, rapport
+evaluation/             tests.jsonl, résultats et traces, calibration du juge, rapport PDF
 data/corpus/            corpus sourcé
 tests/                  tests unitaires (pytest)
 ```
