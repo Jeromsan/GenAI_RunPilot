@@ -105,7 +105,7 @@ résumé (`*-summary.json`) et le tableau (`*-table.md`).
 
 Coût : appels LLM, tokens et latence par requête, plus une comparaison N2/N3 sur les
 seules tâches multi-étapes. Options : `--levels 2,3`, `--limit 5`, `--no-judge`,
-`--retrieval-only`. La campagne complète fait environ 500 appels API (20 à 30 min).
+`--retrieval-only`. La campagne complète fait environ 500 appels API (une vingtaine de minutes).
 
 **Calibration du juge** sur 20 réponses annotées à la main :
 

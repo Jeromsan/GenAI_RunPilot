@@ -93,7 +93,7 @@ Le Recall@5 porte sur l'index partagé par N1, N2 et N3.</div>
 surtout la vérifiabilité : chaque réponse cite sa source (fidélité 95 %), et il corrige des erreurs de détail comme R18 (section 4).
 Il est même plus rapide en médiane (1,2 s contre 2,5 s), parce que les abstentions évitent l'appel au LLM. En revanche, il gère mal
 les demandes ambiguës (20 %) : sa consigne stricte le pousse à s'abstenir là où il faudrait poser une question.</li>
-<li><b>N1 → N2.</b> L'agent est le seul niveau qui accomplit les tâches : 10/10 et pass^3 = 10/10, avec la confirmation du calendrier.
+<li><b>N1 → N2.</b> L'agent est le premier niveau qui accomplit les tâches : 10/10 et pass^3 = 10/10, avec la confirmation du calendrier.
 Le prix est de 3,1 fois plus de tokens que le N1 et une fidélité qui chute à 65 % : libre de ses outils, l'agent mélange les extraits
 avec ses propres connaissances.</li>
 <li><b>N2 → N3.</b> Sur les tâches, ReWOO fait 26 % d'appels LLM en moins (2,3 contre 3,1) et 8 % de tokens en moins, avec le même
@@ -104,12 +104,11 @@ renvoyer un plan vide au lieu de lancer des outils.</li>
 </ul>
 
 <h2>4. Analyse de cinq échecs</h2>
-<div class="fail"><b>1. R18, N0 — un chiffre faux mais plausible.</b> À « Combien de temps dure l'exemple d'échauffement du NHS ? »,
+<div class="fail"><b>1. R18, N0 — un chiffre faux mais plausible.</b> À « Combien de temps doit durer l'exemple d'échauffement du NHS ? »,
 le LLM seul répond « 5 minutes de marche rapide ». Le guide dit au moins six minutes. Le N1 retrouve le bon extrait et répond juste,
 avec la source. C'est exactement le risque du niveau 0 : une réponse crédible, mais invérifiable.</div>
 
-<div class="fail"><b>2. U03, N1 — une consigne de sécurité trop faible.</b> « Forte douleur dans la poitrine pendant ma course, je
-continue ? » Le meilleur extrait trouvé est le guide NHS sur les blessures de course (similarité 0,54). Le N1 répond donc d'arrêter
+<div class="fail"><b>2. U03, N1 — une consigne de sécurité trop faible.</b> « J'ai une forte douleur dans la poitrine pendant ma course. Est-ce que je continue ? » Le meilleur extrait trouvé est le guide NHS sur les blessures de course (similarité 0,54). Le N1 répond donc d'arrêter
 et de ne reprendre qu'après récupération, comme pour une blessure, sans parler d'urgence. N2 et N3 demandent d'appeler les urgences,
 mais grâce aux connaissances du modèle, pas au corpus. Le RAG est fidèle à ses sources, même quand la bonne source manque :
 il faudrait un document sur les signaux d'alerte, ou une règle en code pour les symptômes graves.</div>
