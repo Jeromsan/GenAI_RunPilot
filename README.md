@@ -107,7 +107,6 @@ dates de nouveau.
 ## Rapport et vidéo
 
 - Rapport (4 pages) : [`evaluation/rapport/rapport.pdf`](evaluation/rapport/rapport.pdf).
-- Guide d'enregistrement de la vidéo : [`evaluation/plan_video.md`](evaluation/plan_video.md).
 - Annotation humaine des 20 réponses (calibration du juge) : [`evaluation/annotation_sheet.md`](evaluation/annotation_sheet.md).
 
 ## Corpus
